@@ -1,0 +1,26 @@
+{
+  "name": "krishivikas-fullstack",
+  "version": "1.0.0",
+  "private": true,
+  "description": "KrishiVikas (AgroSmart) – Smart Agriculture & Farmer Advisory Full-Stack Platform (React + Django REST Framework)",
+  "scripts": {
+    "install:frontend": "npm --prefix frontend install",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "build:frontend": "npm --prefix frontend run build",
+    "preview:frontend": "npm --prefix frontend run preview",
+    "dev:backend": "python manage.py runserver 8000",
+    "migrate": "python manage.py migrate",
+    "seed": "python backend/seed_data.py",
+    "test:backend": "python backend/test_suite.py"
+  },
+  "keywords": [
+    "agriculture",
+    "farmer-advisory",
+    "django",
+    "django-rest-framework",
+    "react",
+    "vite",
+    "jwt"
+  ],
+  "license": "MIT"
+}

@@ -1,0 +1,33 @@
+# Python / Django
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.sqlite3
+*.db
+backend/db.sqlite3
+backend/staticfiles/
+backend/media/
+backend/disease_detection/trained_disease_model.json
+
+# Environment, Secrets & Keys (Never commit to public repos)
+.env
+.env.*
+!.env.example
+backend/.env
+frontend/.env
+*.pem
+*.key
+*.p12
+*.zip
+
+# Node / Frontend
+node_modules/
+frontend/node_modules/
+frontend/dist/
+
+# Logs / OS / Editor
+*.log
+.DS_Store
+Thumbs.db

@@ -1,0 +1,56 @@
+services:
+  - type: web
+    name: krishivikas-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput
+    startCommand: python manage.py migrate && python backend/seed_data.py && gunicorn --pythonpath backend config.wsgi:application --workers 2 --timeout 120
+    healthCheckPath: /api/health/
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+      - key: DJANGO_DEBUG
+        value: "False"
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DJANGO_ALLOWED_HOSTS
+        value: localhost,127.0.0.1,.onrender.com
+      - key: CORS_ALLOW_ALL_ORIGINS
+        value: "True"
+      - key: EMAIL_HOST
+        value: smtp.gmail.com
+      - key: EMAIL_PORT
+        value: "587"
+      - key: EMAIL_USE_TLS
+        value: "True"
+      - key: EMAIL_HOST_USER
+        value: nathalashivasaireddy1@gmail.com
+      - key: DEFAULT_FROM_EMAIL
+        value: nathalashivasaireddy1@gmail.com
+      - key: EMAIL_HOST_PASSWORD
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+      - key: DATABASE_URL
+        fromDatabase:
+          name: krishivikas-db
+          property: connectionString
+
+  - type: web
+    name: krishivikas-web
+    runtime: static
+    buildCommand: cd frontend && npm install && npm run build
+    staticPublishPath: frontend/dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_BASE_URL
+        sync: false
+
+databases:
+  - name: krishivikas-db
+    plan: free
+    databaseName: krishivikas_db
+    user: krishivikas_user
