@@ -34,12 +34,34 @@ const Login = () => {
         navigate(from === '/' ? '/dashboard' : from);
       }
     } catch (err) {
-      const msg = err.response?.data?.errors?.non_field_errors?.[0] ||
-                  err.response?.data?.errors ||
-                  err.response?.data?.detail ||
-                  'Invalid credentials. Please verify your email and password.';
-      setErrorMessage(typeof msg === 'string' ? msg : JSON.stringify(msg));
-      toastError('Login failed. Please check your credentials.');
+      let msg;
+      let toastMsg = 'Login failed. Please check your credentials.';
+
+      if (!err.response) {
+        msg = err.message?.includes('VITE_API_BASE_URL')
+          ? err.message
+          : 'Unable to reach the backend API. Ensure the backend is running, CORS allows this domain, and VITE_API_BASE_URL is configured on your frontend host.';
+        toastMsg = 'Backend connection failed.';
+      } else if (err.response.status >= 500) {
+        msg = `Backend server error (${err.response.status}). Please check your backend deployment logs and database connection.`;
+        toastMsg = 'Backend server error.';
+      } else if (err.response.status === 404 || err.response.status === 405) {
+        msg = `Auth endpoint not found (${err.response.status}). Ensure VITE_API_BASE_URL points to your backend API (e.g. https://your-backend.onrender.com/api).`;
+        toastMsg = 'API endpoint misconfigured.';
+      } else if (typeof err.response?.data === 'string' && err.response.data.toLowerCase().includes('<html')) {
+        msg = 'Received an HTML page instead of JSON from the API. Check VITE_API_BASE_URL and DJANGO_ALLOWED_HOSTS.';
+        toastMsg = 'API configuration error.';
+      } else {
+        const extracted =
+          err.response?.data?.errors?.non_field_errors?.[0] ||
+          err.response?.data?.errors ||
+          err.response?.data?.detail ||
+          'Invalid credentials. Please verify your email and password.';
+        msg = typeof extracted === 'string' ? extracted : JSON.stringify(extracted);
+      }
+
+      setErrorMessage(msg);
+      toastError(toastMsg);
     } finally {
       setLoading(false);
     }

@@ -29,6 +29,10 @@ services:
         value: nathalashivasaireddy1@gmail.com
       - key: EMAIL_HOST_PASSWORD
         sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
       - key: FRONTEND_URL
         sync: false
       - key: DATABASE_URL

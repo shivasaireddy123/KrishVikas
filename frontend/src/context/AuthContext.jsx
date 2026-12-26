@@ -46,7 +46,12 @@ export const AuthProvider = ({ children }) => {
 
   const login = async (email, password) => {
     const res = await authAPI.login({ email, password });
-    const { tokens, user: loggedUser } = res.data;
+    const { tokens, user: loggedUser } = res.data || {};
+    if (!tokens?.access || !loggedUser) {
+      throw new Error(
+        'Login endpoint returned an invalid response instead of auth tokens. Verify VITE_API_BASE_URL points to your deployed Django backend (ending with /api).'
+      );
+    }
     localStorage.setItem('access_token', tokens.access);
     localStorage.setItem('refresh_token', tokens.refresh);
     localStorage.setItem('user_info', JSON.stringify(loggedUser));

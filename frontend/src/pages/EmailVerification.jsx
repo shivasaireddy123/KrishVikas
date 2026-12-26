@@ -40,7 +40,7 @@ const EmailVerification = () => {
       const mode = location.state?.deliveryMode || 'console';
       return {
         message:
-          mode === 'smtp'
+          mode !== 'console'
             ? `A 6-digit verification OTP has been sent to ${target}. Please check your inbox (and spam folder) and enter it below.`
             : `Registration successful! The 6-digit verification OTP for ${target} was printed to the backend terminal (add EMAIL_HOST_PASSWORD in .env for Gmail delivery).`,
         deliveryMode: mode,

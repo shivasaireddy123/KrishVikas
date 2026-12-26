@@ -1,3 +1,6 @@
+import json
+import urllib.error
+import urllib.request
 import uuid
 from datetime import timedelta
 from urllib.parse import quote
@@ -28,30 +31,95 @@ from .serializers import (
 from .permissions import IsOfficerOrAdmin
 
 
+def _post_email_api(url, headers, payload):
+    """Send an email payload over HTTPS port 443 (works when cloud hosts block SMTP)."""
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode('utf-8'),
+        headers=headers,
+        method='POST',
+    )
+    timeout = getattr(settings, 'EMAIL_TIMEOUT', 15)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            if 200 <= resp.status < 300:
+                return True, None
+            return False, f"Email API returned HTTP {resp.status}"
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode('utf-8', errors='replace')[:300]
+        return False, f"Email API HTTP {exc.code}: {detail or exc.reason}"
+    except Exception as exc:
+        return False, str(exc)
+
+
+def _deliver_email(subject, message, recipient_email):
+    """Deliver email via HTTPS API (Brevo/Resend) if configured, else Django email backend."""
+    brevo_key = getattr(settings, 'BREVO_API_KEY', '')
+    if brevo_key:
+        ok, err = _post_email_api(
+            'https://api.brevo.com/v3/smtp/email',
+            {
+                'api-key': brevo_key,
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+            },
+            {
+                'sender': {'name': 'KrishiVikas', 'email': settings.DEFAULT_FROM_EMAIL},
+                'to': [{'email': recipient_email}],
+                'subject': subject,
+                'textContent': message,
+            },
+        )
+        return ok, 'api', err
+
+    resend_key = getattr(settings, 'RESEND_API_KEY', '')
+    if resend_key:
+        ok, err = _post_email_api(
+            'https://api.resend.com/emails',
+            {
+                'Authorization': f'Bearer {resend_key}',
+                'Content-Type': 'application/json',
+            },
+            {
+                'from': settings.DEFAULT_FROM_EMAIL,
+                'to': [recipient_email],
+                'subject': subject,
+                'text': message,
+            },
+        )
+        return ok, 'api', err
+
+    is_smtp = 'smtp' in settings.EMAIL_BACKEND.lower()
+    mode = 'smtp' if is_smtp else 'console'
+    try:
+        send_mail(
+            subject=subject,
+            message=message,
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            recipient_list=[recipient_email],
+            fail_silently=not is_smtp,
+        )
+        return True, mode, None
+    except Exception as exc:
+        return False, mode, str(exc)
+
+
 def _send_verification_email(user, request=None):
     origin = (request.headers.get('Origin') if request else None) or getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')
     verify_url = (
         f"{origin.rstrip('/')}/verify-email"
         f"?token={quote(str(user.email_verification_token))}&email={quote(user.email)}"
     )
-    is_smtp = 'smtp' in settings.EMAIL_BACKEND.lower()
-    try:
-        send_mail(
-            subject="KrishiVikas - Your 6-Digit Email Verification OTP",
-            message=(
-                f"Hello {user.get_full_name() or user.username},\n\n"
-                f"Your 6-digit KrishiVikas Email Verification OTP is:\n\n"
-                f"    {user.email_verification_token}\n\n"
-                f"Enter this 6-digit OTP on the Email Verification page to activate your account.\n"
-                f"Or click the direct verification link below:\n{verify_url}\n"
-            ),
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            recipient_list=[user.email],
-            fail_silently=not is_smtp,
-        )
-        return verify_url, True, ('smtp' if is_smtp else 'console'), None
-    except Exception as exc:
-        return verify_url, False, ('smtp' if is_smtp else 'console'), str(exc)
+    subject = "KrishiVikas - Your 6-Digit Email Verification OTP"
+    message = (
+        f"Hello {user.get_full_name() or user.username},\n\n"
+        f"Your 6-digit KrishiVikas Email Verification OTP is:\n\n"
+        f"    {user.email_verification_token}\n\n"
+        f"Enter this 6-digit OTP on the Email Verification page to activate your account.\n"
+        f"Or click the direct verification link below:\n{verify_url}\n"
+    )
+    sent_ok, delivery_mode, err_msg = _deliver_email(subject, message, user.email)
+    return verify_url, sent_ok, delivery_mode, err_msg
 
 class FarmerRegistrationView(APIView):
     permission_classes = [permissions.AllowAny]
@@ -65,7 +133,7 @@ class FarmerRegistrationView(APIView):
             return Response({
                 "message": (
                     f"Farmer registration successful! A 6-digit verification OTP has been sent to {user.email}."
-                    if delivery_mode == 'smtp' and sent_ok
+                    if delivery_mode != 'console' and sent_ok
                     else "Farmer registration successful! Please verify your email using the 6-digit OTP."
                 ),
                 "user": UserSerializer(user).data,
@@ -164,17 +232,11 @@ class ForgotPasswordView(APIView):
 
             origin = request.headers.get('Origin') or getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')
             reset_url = f"{origin.rstrip('/')}/reset-password?token={reset_token}"
-            is_smtp = 'smtp' in settings.EMAIL_BACKEND.lower()
-            try:
-                send_mail(
-                    subject="KrishiVikas - Password Reset Request",
-                    message=f"Hello {user.get_full_name() or user.username},\n\nClick the link below to reset your password:\n{reset_url}\n\nThis link is valid for 2 hours.",
-                    from_email=settings.DEFAULT_FROM_EMAIL,
-                    recipient_list=[user.email],
-                    fail_silently=not is_smtp,
-                )
-            except Exception:
-                pass
+            _deliver_email(
+                subject="KrishiVikas - Password Reset Request",
+                message=f"Hello {user.get_full_name() or user.username},\n\nClick the link below to reset your password:\n{reset_url}\n\nThis link is valid for 2 hours.",
+                recipient_email=user.email,
+            )
 
             return Response({
                 "message": "Password reset instructions have been generated.",
@@ -229,11 +291,21 @@ class ResendVerificationView(APIView):
             _, sent_ok, delivery_mode, err_msg = _send_verification_email(user, request)
 
             if not sent_ok:
+                lower_err = (err_msg or '').lower()
+                is_network_blocked = any(
+                    marker in lower_err
+                    for marker in ('network is unreachable', 'errno 101', 'timed out', 'connection refused')
+                )
+                hint = (
+                    "Outbound SMTP (port 587/465) is blocked or unreachable from this hosting environment (e.g. Render Free Tier). "
+                    "Set BREVO_API_KEY or RESEND_API_KEY in your backend environment variables to send OTPs over HTTPS instead."
+                    if is_network_blocked and delivery_mode == 'smtp'
+                    else "Please verify your email provider settings (BREVO_API_KEY / RESEND_API_KEY or SMTP credentials)."
+                )
                 return Response({
                     "errors": {
                         "email": [
-                            f"Could not deliver verification OTP to {user.email}: {err_msg}. "
-                            "Please verify EMAIL_HOST_USER and EMAIL_HOST_PASSWORD (Gmail App Password) in your .env."
+                            f"Could not deliver verification OTP to {user.email}: {err_msg}. {hint}"
                         ]
                     }
                 }, status=status.HTTP_502_BAD_GATEWAY)
@@ -253,7 +325,7 @@ class ResendVerificationView(APIView):
                     f"6-digit verification OTP sent to {user.email}. "
                     "Please check your inbox (and spam folder) and enter the OTP below."
                 ),
-                "delivery_mode": "smtp",
+                "delivery_mode": delivery_mode,
             }, status=status.HTTP_200_OK)
         return Response({"errors": serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
 

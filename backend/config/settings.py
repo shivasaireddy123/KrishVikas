@@ -229,5 +229,7 @@ _default_email_backend = (
 )
 EMAIL_BACKEND = os.environ.get('DJANGO_EMAIL_BACKEND') or _default_email_backend
 DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL') or EMAIL_HOST_USER or 'noreply@krishivikas.org'
+BREVO_API_KEY = os.environ.get('BREVO_API_KEY', '').strip()
+RESEND_API_KEY = os.environ.get('RESEND_API_KEY', '').strip()
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
